@@ -67,6 +67,19 @@ class Results:
             projected.append(value)
         return projected
 
+    def latest_accepted(self, issue_id):
+        """Recover the newest immutable result whose last revision-matched critic verdict passed."""
+        row = self.store.db.connection.execute('''SELECT r.*, p.created_at AS reviewed_at
+            FROM review_reports p JOIN results r
+                ON r.issue_id=p.parent_id AND r.generation=p.generation
+                AND r.definition_revision=p.definition_revision AND r.reviewed_head IS p.reviewed_head
+            WHERE p.parent_id=? AND p.verdict='pass' AND p.id=(
+                SELECT MAX(later.id) FROM review_reports later
+                WHERE later.parent_id=p.parent_id AND later.generation=p.generation
+                    AND later.definition_revision=p.definition_revision AND later.reviewed_head IS p.reviewed_head)
+            ORDER BY p.generation DESC LIMIT 1''', (issue_id,)).fetchone()
+        return {**self._result(row), 'reviewedAt': row['reviewed_at']} if row else None
+
     @staticmethod
     def _result(row):
         """Project immutable content with exact provenance used by critic freshness checks."""

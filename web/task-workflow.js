@@ -1,12 +1,12 @@
 /** Render the service-derived next gate, distinct from manual status and elapsed work. */
-export function renderLifecycle(parent, issue) {
+export function renderLifecycle(parent, issue, {showNextAction = true} = {}) {
   const labels = {review_pending:'Ожидает независимого рецензента',lease_expired:'Сессия истекла · продолжите работу',work_interrupted:'Работа прервана перезапуском',paused:'Работа приостановлена',completion_pending:'Подзадачи завершены · проверьте критерии плана',awaiting_merge:'Задача выполнена · ожидает разрешения на слияние',stored_cold:'Данные в ZIP · откройте для проверки',working:'Агент работает',children_working:'Подзадачи в работе',children_review:'Подзадачи ожидают проверки',children_need_attention:'Подзадачи требуют внимания',children_pending:'Подзадачи запланированы',awaiting_critic:'Реализация закончена · ожидает критика',awaiting_user:'Проверка пройдена · ожидает пользователя',result_missing:'Работа приостановлена · нужен результат или продолжение',planned:'Работа не начата',rework:'Нужна доработка',done:'Выполнено',cancelled:'Отменено',stale:'Протухла',blocked:'Заблокирована',archived:'В архиве'};
   const phase = issue.lifecycle?.phase;
   if (phase) {
     const description = element('p', labels[phase] || phase, issue.lifecycle.needsAttention ? 'coverage-notice' : 'muted');
     description.dataset.lifecycleDescription = 'true';
     parent.append(description);
-    if (issue.work?.nextAction) parent.append(element('p', `Следующий шаг: ${issue.work.nextAction}`, 'muted'));
+    if (showNextAction && issue.work?.nextAction) parent.append(element('p', `Следующий шаг: ${issue.work.nextAction}`, 'muted'));
   }
 }
 

@@ -2,6 +2,7 @@ import { button, element, statusLabel } from "./dom.js";
 import { renderLifecycle } from "./task-workflow.js";
 import { roles, statuses } from "./task-format.js";
 import { renderReviewProgress, reviewTime } from "./review-progress.js";
+import { createTaskResumeCard } from "./task-resume-card.js";
 
 /** Draw the detail structure with decorative AG skeleton shapes during a pending read. */
 export function createTaskDetailSkeleton() {
@@ -57,7 +58,7 @@ export function createTaskDetailLayout(issue, {nextAction, expanded = new Map()}
   );
   summary.append(identity);
   if (issue.reviewProgress) renderReviewProgress(summary, issue.reviewProgress);
-  else renderLifecycle(summary, issue);
+  else renderLifecycle(summary, issue, {showNextAction: !issue.resumeCard});
   if (issue.kind !== "review") {
     const owner = issue.work?.activeSession?.agentId || issue.assignee;
     summary.append(element("p", owner ? `Ответственный: ${owner}` : "Ответственный не назначен", "muted"));
@@ -139,6 +140,14 @@ export function createTaskDetailLayout(issue, {nextAction, expanded = new Map()}
   );
   const history = disclosure(main, "history", "Обсуждение и история");
   const conversations = disclosure(main, "conversations", "Связанные чаты", Boolean(issue.conversations?.items?.length));
+  if (issue.resumeCard) {
+    const chatDisclosure = conversations.parentElement;
+    const openChats = issue.conversations?.items?.length ? () => {
+      chatDisclosure.open = true;
+      chatDisclosure.querySelector("summary").focus();
+    } : undefined;
+    summary.append(createTaskResumeCard(issue.resumeCard, {openChats}));
+  }
   const planning = disclosure(
     main,
     "planning",

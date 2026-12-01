@@ -199,6 +199,8 @@ class IssueStore:
                 from .lifecycle import attention_child
                 result['attentionChild'] = attention_child(self.db.connection, row['id'], result['lifecycle']['phase'])
             result['conversations'] = self.service.conversations.list(20, 0, row['id'])
+            from .task_resume import task_resume
+            result['resumeCard'] = task_resume(result, self.results)
             from .documents import render_markdown
             result['descriptionHtml'] = render_markdown(row['description'])
             result['problems'] = self.planning.problems(row['id'])

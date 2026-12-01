@@ -207,6 +207,29 @@ test('criteria edit submits drafts and evidence explicitly; changing text clears
   await until(() => app.document.querySelector('#detail').open && app.document.querySelector('#detail-body').getAttribute('aria-busy') === 'false');
 });
 
+test('resume card keeps reviewed history, safe links and related chat navigation together', async t => {
+  const root = issue('resume', {resumeCard: {
+    lastConfirmed: {state:'historical', summary:'<img src=x> Approved check'},
+    submitted: {state:'unreviewed', summary:'Pending check'}, nextAction:'Review current checks',
+    memoryTaskKey:'ag-tasks-resume',
+    links:[{role:'map',title:'Atlas',url:'https://example.test/map'},
+      {role:'artifact',title:'Unsafe',url:'javascript:alert(1)'}],
+  }, conversations:{items:[{id:'chat',title:'Bound chat',harness:'fixture',remoteSessionId:'read-only'}]}});
+  const app = await application(t, [root]);
+  app.document.querySelector('.task-graph-card').click();
+  await until(() => app.document.querySelector('.task-resume-card'));
+  const card = app.document.querySelector('.task-resume-card');
+  assert.match(card.textContent, /прежняя версия.*Approved check/);
+  assert.match(card.textContent, /Ожидает проверки.*Pending check/);
+  assert.match(card.textContent, /Review current checks/);
+  assert.equal(card.querySelector('img'), null);
+  assert.deepEqual([...card.querySelectorAll('a')].map(link => link.href), ['https://example.test/map']);
+  card.querySelector('button').click();
+  assert.equal(app.document.activeElement.textContent, 'Связанные чаты');
+  assert.equal(app.document.activeElement.parentElement.open, true);
+  assert.equal(app.calls.some(call => call.method !== 'GET'), false);
+});
+
 test('terminal archive, restore and tombstone require explicit UI actions and delete confirmation', async t => {
   const app = await application(t,[issue('root',{status:'cancelled'})],undefined,{includeHistory:true});
   const clickText = text => [...app.document.querySelectorAll('#detail-body button')].find(control=>control.textContent===text).click();

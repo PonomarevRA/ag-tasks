@@ -33,6 +33,35 @@ def content():
     return {'summary': 'Actual fixture result', 'changes': ['Changed fixture'], 'validation': ['Fixture checks'], 'limitations': '', 'artifacts': []}
 
 
+def test_resume_card_distinguishes_current_submission_and_confirmed_history(store):
+    """Detail and MCP context share an immutable task key and exact critic-backed provenance."""
+    issue = store.create({'title': 'Resume', **metadata(), 'externalRefs': [
+        {'url': 'https://example.test/map', 'title': 'Architecture', 'kind': 'code-atlas'},
+        {'url': 'https://example.test/chat', 'title': 'Session', 'kind': 'session'},
+    ]})
+    task_id = issue['id']
+    store.results.submit(task_id, {**session(store, task_id), 'result': {**content(), 'artifacts': [
+        {'url': 'https://example.test/output', 'title': 'Report'},
+    ]}})
+    first = store.get(task_id)['resumeCard']
+    assert first['lastConfirmed'] is None
+    assert first['submitted']['state'] == 'unreviewed'
+    assert [link['role'] for link in first['links']] == ['session', 'map', 'artifact']
+    assert first['memoryTaskKey'] == 'ag-tasks-' + task_id
+    assert first['taskUrl'] == '/?issue=' + task_id
+    assert store.service.task_context.get(issue['key'])['sections']['resumeCard'] == first
+
+    review_ready(store, task_id)
+    reviewed = store.get(task_id)['resumeCard']
+    assert reviewed['lastConfirmed']['state'] == 'current' and reviewed['submitted'] is None
+    assert reviewed['lastConfirmed']['reviewedAt']
+    store.update(task_id, {'description': 'Changed definition'})
+    historical = store.get(task_id)['resumeCard']
+    assert historical['lastConfirmed']['state'] == 'historical'
+    assert historical['lastConfirmed']['generation'] == reviewed['lastConfirmed']['generation']
+    assert historical['submitted']['state'] == 'stale'
+
+
 def test_decomposition_atomic_same_space_and_real_graph_stubs(store):
     """Failed child creation rolls back the complete plan; bounded graph edges preserve direction and off-page IDs."""
     space = store.spaces.write({'name': 'Project A'})

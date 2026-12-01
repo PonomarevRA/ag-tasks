@@ -404,6 +404,33 @@ dialog .dialog-actions {
 .review-progress {
   overflow-wrap: anywhere;
 }
+.task-resume-card {
+  margin-block-start: 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--subtle);
+  overflow-wrap: anywhere;
+}
+.task-resume-card h3 {
+  margin: 0 0 8px;
+}
+.task-resume-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 8px 0;
+  padding: 0 0 0 1.25em;
+}
+.task-resume-links li {
+  min-width: 0;
+  max-width: 100%;
+}
+.task-resume-memory code {
+  display: inline-block;
+  margin-block-start: 4px;
+}
 .task-detail-columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 288px;

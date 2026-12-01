@@ -5,6 +5,7 @@ import json
 
 from .issues import DomainError
 from .memory_recommendation import memory_recommendation
+from .task_resume import task_resume
 
 MIN_BYTES, MAX_BYTES = 8192, 32768
 
@@ -98,6 +99,7 @@ class TaskContext:
         conversations = self.store.service.conversations.list(20, 0, issue_id)
         sections = {
             'criteria': {'dor': issue['dor'], 'dod': issue['dod']},
+            'resumeCard': task_resume(issue, self.store.results),
             'review': issue['criticReview'],
             'result': {'isCurrent': issue['currentResultIsCurrent'], 'value': issue['currentResult']},
             'description': issue['description'],
