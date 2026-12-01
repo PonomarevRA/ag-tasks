@@ -4,6 +4,8 @@
 
 ag-tasks is a local task tracker for people and coding agents. It includes a board, task graph, cross-project dashboard, work sessions and review. Agents use the same MCP tools from Cursor, Codex or any client that supports local stdio MCP. Git merges require a person's approval.
 
+![ag-tasks board with sample tasks in dark mode](readme-overview.en.png)
+
 ## Install a desktop release
 
 Choose the installer for your OS from [GitHub Releases](https://github.com/PonomarevRA/ag-tasks/releases). See [what changed](CHANGELOG.md) and the [desktop release guide](packaging/RELEASE.md).
