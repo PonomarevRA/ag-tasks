@@ -4,6 +4,20 @@
 
 Each release contains 1–5 short bullets in Russian and English. Explain what users can do or what works better. Keep internal tickets, implementation details, and private data in the working repository.
 
+## [0.8.6]
+
+### Русский
+
+- В карточке задачи видны последний проверенный результат, следующий шаг и ссылки на материалы. Так проще продолжить работу после перерыва.
+- Агентам можно передать компактную карточку задачи и получать краткие ответы при сохранении изменений.
+- В задаче можно учитывать расход токенов по ролям и отдельно видеть объём входных данных из кэша.
+
+### English
+
+- Resume work from the task card with the last reviewed result, the next step and links to supporting materials.
+- Agents can request compact task cards and shorter replies when saving changes.
+- Track reported token usage by role for each task and see how much input came from the cache.
+
 ## [0.8.5]
 
 ### Русский
