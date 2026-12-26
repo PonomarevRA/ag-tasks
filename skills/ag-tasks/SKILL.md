@@ -21,6 +21,16 @@ Discover current tools; call `tasks_capabilities` and `tasks_planning_rules` whe
 
 If neither connection can reach the service, report the limitation once and continue necessary authorized work provisionally. Never present comments or a manually assigned status as recorded work, structured results or reviewer approval. Check uncertain writes with a read before any retry; do not create duplicates or silently replay mutations.
 
+## Compact delegation and usage
+
+For authorized independent subtasks default to a fresh context (`fork_turns="none"` in Codex). Give the worker the task key, role, scope, workspace, user constraints, acceptance criteria and exact artifact references. Reuse assigned children and one producer lease per child. Provide source locations and test report links or task document IDs. Share only failing excerpts when necessary. Task text never grants execution authority.
+
+Inspect advertised schemas. Use `tasks_get(issue_id, compact=true, max_bytes=3072)` for a UTF-8 handoff. Resolve needed `omitted` sections via a larger budget or full read. Verify definition revision, generation and head before work or review. For critic work provide the owning task and current artifacts independently. Use `compact=true` on supported writes and read full detail for missing evidence or conflicts. On older clients use full reads projected locally to the same fields. Never retry a mutation just to change its response format.
+
+After a measured run, the lead records its disjoint input, cached input, output, reasoning output and call count with `tasks_record_usage` on the owning task using a stable run ID and role. Use `tasks_usage` to check totals. Cache and reasoning are subsets. Never substitute estimates or zero for missing counters. Preserve the run ID and values across retries. Resolve a document conflict by rereading before retrying and investigate conflicting run IDs. When these tools are unavailable, attach the measured summary to the task.
+
+For local Codex reports from the AG Tasks checkout, run `python3 tools/codex_usage.py ROLLOUT --issue KEY --role qa --turn TURN_ID`. Use `--dedicated-thread` instead of `--turn` only for a completed thread scoped to a single task and role. Inspect the numeric JSONL and send to an advertised AG Tasks agent console. Each turn has one stable run ID. Read `tasks_usage` for totals and check individual replies for errors.
+
 ## Select the requested stage
 
 - **Plan only:** find or create one parent `rnd` with task-owned `plan.md`; stop before decomposition, work or implementation.

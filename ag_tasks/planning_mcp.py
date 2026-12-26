@@ -1,5 +1,6 @@
 """Agent planning tools; no human approval, arbitrary path, file-manager or stale-revalidation capability."""
 
+from .compact_mcp import receipt
 from .memory_recommendation import GUIDANCE, memory_recommendation
 
 WORKFLOW = '''When ag-tasks is available, save change plans using tasks_plan as a parent RnD task with plan.md,
@@ -37,6 +38,11 @@ Use tasks_pause_work(reason="blocked",next_action=...) for external blockers. Le
 Ordinary inactive work becomes stale after three days; storage/list reads do not renew relevance. Human revalidation is required.
 Inactive content may be ZIP-compressed after seven days; tasks_get restores it without reopening the task.'''
 
+WORKFLOW += """
+Use tasks_get(compact=true) for independent handoffs. Resolve missing sections before acting.
+Prefer compact=true on supported writes. Link checks through artifacts or task documents.
+Report disjoint completed runs with tasks_record_usage and inspect tasks_usage per owner and role.
+"""
 WORKFLOW += '\n\nOptional memory recommendation:\n' + GUIDANCE
 
 
@@ -74,14 +80,15 @@ def register(mcp, request, issue_path):
     def tasks_plan(title: str, markdown: str, space_id: str | None = None, repo_id: str | None = None,
                    estimated_complexity: dict | None = None, code_task: bool = False,
                    languages: list[str] | None = None, systems: list[str] | None = None,
-                   project_key: str | None = None, project_name: str | None = None, project_prefix: str | None = None) -> dict:
+                   project_key: str | None = None, project_name: str | None = None, project_prefix: str | None = None,
+                   compact: bool = False) -> dict:
         """Save an RnD parent and plan.md instead of repository plan files; decompose during authorized implementation, but never during plan-only work."""
         payload = {'title': title, 'markdown': markdown, 'codeTask': code_task, 'languages': languages or [], 'systems': systems or []}
         for name, value in [('spaceId', space_id), ('repoId', repo_id), ('estimatedComplexity', estimated_complexity),
                             ('projectKey',project_key),('projectName',project_name),('projectPrefix',project_prefix)]:
             if value is not None:
                 payload[name] = value
-        return request('POST', '/api/v1/agent/plans', payload)
+        return receipt(request('POST', '/api/v1/agent/plans', payload), compact)
 
     @mcp.tool()
     def tasks_document(issue_id: str, document_id: str) -> dict:
@@ -115,6 +122,8 @@ def register(mcp, request, issue_path):
                        {'state': 'resolved', 'resolution': resolution})
 
     @mcp.tool()
-    def tasks_actual_complexity(issue_id: str, points: int, reason: str) -> dict:
+    def tasks_actual_complexity(issue_id: str, points: int, reason: str, compact: bool = False) -> dict:
         """Record post-implementation relative points (1,2,3,5,8,13) for the current submitted result."""
-        return request('POST', '/api/v1/agent/issues/' + issue_path(issue_id) + '/actual-complexity', {'points': points, 'reason': reason})
+        value = request('POST', '/api/v1/agent/issues/' + issue_path(issue_id) + '/actual-complexity',
+                        {'points': points, 'reason': reason})
+        return receipt(value, compact, ('actualComplexity',))

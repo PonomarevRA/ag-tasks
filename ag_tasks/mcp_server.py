@@ -8,6 +8,7 @@ from typing import Literal
 
 import httpx
 
+from .compact_mcp import handoff, receipt
 
 def local_origin(value):
     """Accept explicit numeric loopback HTTP origins without credentials, paths or redirects."""
@@ -118,9 +119,10 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
                         "includeArchived": include_archived})
 
     @mcp.tool()
-    def tasks_get(issue_id: str) -> dict:
-        """Read issue detail, comments and attributed audit history."""
-        return request("GET", "/api/v1/issues/" + issue_path(issue_id))
+    def tasks_get(issue_id: str, compact: bool = False, max_bytes: int = 3072) -> dict:
+        """Read full issue detail or a compact handoff. Check omitted before relying on the packet."""
+        issue = request("GET", "/api/v1/issues/" + issue_path(issue_id))
+        return handoff(issue, max_bytes) if compact else issue
 
     @mcp.tool()
     def tasks_repositories() -> dict:
@@ -135,7 +137,7 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
                      estimated_complexity: dict | None = None, code_task: bool = False,
                      languages: list[str] | None = None, systems: list[str] | None = None,
                      project_key: str | None = None, project_name: str | None = None, project_prefix: str | None = None,
-                     due_date: str | None = None) -> dict:
+                     due_date: str | None = None, compact: bool = False) -> dict:
         """Create an issue; optional due_date is an inclusive UTC date YYYY-MM-DD, not a completion gate."""
         payload = {"title": title, "description": description, "priority": priority, "parentId": parent_id,
                    "repoId": repo_id, "assignee": assignee, "externalRefs": external_refs or [],
@@ -151,7 +153,8 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
             payload["estimatedComplexity"] = estimated_complexity
         if space_id is not None:
             payload["spaceId"] = space_id
-        return request("POST", "/api/v1/agent/issues", payload)
+        value = request("POST", "/api/v1/agent/issues", payload)
+        return receipt(value, compact)
 
     @mcp.tool()
     def tasks_update(issue_id: str, status: str | None = None, title: str | None = None,
@@ -160,7 +163,7 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
                      dor: list[dict] | None = None, dod: list[dict] | None = None,
                      estimated_complexity: dict | None = None, code_task: bool | None = None,
                      languages: list[str] | None = None, systems: list[str] | None = None,
-                     due_date: str | None = None, clear_due_date: bool = False) -> dict:
+                     due_date: str | None = None, clear_due_date: bool = False, compact: bool = False) -> dict:
         """Edit metadata/criteria under existing gates. due_date sets YYYY-MM-DD UTC; clear_due_date clears it, mutually exclusively. Omission preserves the deadline; scheduling alone never starts/stops work or invalidates acceptance."""
         patch = {"status": status, "title": title, "description": description, "priority": priority, "assignee": assignee,
                  "spaceId": space_id, "intendedRole": intended_role, "dor": dor, "dod": dod, "estimatedComplexity": estimated_complexity, "codeTask": code_task, "languages": languages, "systems": systems}
@@ -169,7 +172,8 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
             return {'error': {'code': 'invalid_due_date', 'message': 'Set due_date or clear_due_date, not both.'}}
         if due_date is not None or clear_due_date:
             patch['dueDate'] = None if clear_due_date else due_date
-        return request("PATCH", "/api/v1/agent/issues/" + issue_path(issue_id), patch)
+        value = request("PATCH", "/api/v1/agent/issues/" + issue_path(issue_id), patch)
+        return receipt(value, compact, patch)
 
     @mcp.tool()
     def tasks_link(issue_id: str, related_id: str, kind: str = "related") -> dict:
@@ -211,35 +215,41 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
         return request("GET", "/api/v1/issues/graph", params={"spaceId": space_id, "limit": limit})
 
     @mcp.tool()
-    def tasks_decompose(issue_id: str, children: list[dict]) -> dict:
+    def tasks_decompose(issue_id: str, children: list[dict], compact: bool = False) -> dict:
         """Atomically create up to fifty ordinary child issues; parent/space inheritance and field validation are server-owned."""
-        return request("POST", "/api/v1/agent/issues/" + issue_path(issue_id) + "/decompose", {"children": children})
+        value = request("POST", "/api/v1/agent/issues/" + issue_path(issue_id) + "/decompose", {"children": children})
+        if compact and 'items' in value:
+            value['items'] = [receipt(item, True) for item in value['items']]
+        return value
 
     @mcp.tool()
-    def tasks_work_start(issue_id: str, agent_id: str, session_key: str) -> dict:
+    def tasks_work_start(issue_id: str, agent_id: str, session_key: str, compact: bool = False) -> dict:
         """Start or replay a server-owned 90 second work lease after role/DoR/blocker checks; identities are declared, not authenticated."""
-        return request("POST", "/api/v1/agent/issues/" + issue_path(issue_id) + "/work/start",
+        value = request("POST", "/api/v1/agent/issues/" + issue_path(issue_id) + "/work/start",
                        {"agentId": agent_id, "sessionKey": session_key})
+        return receipt(value, compact)
 
     @mcp.tool()
-    def tasks_work_heartbeat(issue_id: str, agent_id: str, session_id: str, session_key: str) -> dict:
+    def tasks_work_heartbeat(issue_id: str, agent_id: str, session_id: str, session_key: str, compact: bool = False) -> dict:
         """Renew the exact active session from a runner about every 30 seconds; UI refresh/model wakeups must not drive this lease.
 
         The server rejects stale, expired or mismatched identities and owns all elapsed timing.
         """
-        return request("POST", "/api/v1/agent/issues/" + issue_path(issue_id) + "/work/heartbeat",
+        value = request("POST", "/api/v1/agent/issues/" + issue_path(issue_id) + "/work/heartbeat",
                        {"agentId": agent_id, "sessionId": session_id, "sessionKey": session_key})
+        return receipt(value, compact)
 
     @mcp.tool()
-    def tasks_work_stop(issue_id: str, agent_id: str, session_id: str, session_key: str) -> dict:
+    def tasks_work_stop(issue_id: str, agent_id: str, session_id: str, session_key: str, compact: bool = False) -> dict:
         """Idempotently pause the exact work session; stopping does not submit a result, approve review or invent elapsed time."""
-        return request("POST", "/api/v1/agent/issues/" + issue_path(issue_id) + "/work/stop",
+        value = request("POST", "/api/v1/agent/issues/" + issue_path(issue_id) + "/work/stop",
                        {"agentId": agent_id, "sessionId": session_id, "sessionKey": session_key})
+        return receipt(value, compact)
 
     @mcp.tool()
     def tasks_submit_result(issue_id: str, agent_id: str, session_id: str, session_key: str,
                             summary: str, changes: list[str], validation: list[str], limitations: str = "",
-                            artifacts: list[dict] | None = None) -> dict:
+                            artifacts: list[dict] | None = None, compact: bool = False) -> dict:
         """Submit results from a live session; success closes work and creates a critic after DoD checks.
 
         Artifacts accept at most 20 objects with HTTP(S) url and optional title/kind. Put local paths
@@ -257,24 +267,28 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
             if error.details is not None:
                 failure["details"] = error.details
             return {"error": failure}
-        return request("POST", "/api/v1/agent/issues/" + issue_path(issue_id) + "/results",
+        value = request("POST", "/api/v1/agent/issues/" + issue_path(issue_id) + "/results",
                        {"agentId": agent_id, "sessionId": session_id, "sessionKey": session_key, "result": result})
+        return receipt(value, compact)
 
     @mcp.tool()
     def tasks_review_report(critic_id: str, agent_id: str, session_id: str, session_key: str,
                             generation: int, definition_revision: int, verdict: Literal["pass", "rework"],
-                            summary: str, findings: list[str], evidence: str, reviewed_head: str | None = None) -> dict:
+                            summary: str, findings: list[str], evidence: str, reviewed_head: str | None = None, compact: bool = False) -> dict:
         """Report exact-generation critic evidence; only the human can approve a merge.
 
         If this completes the task and returns updateRecommendation, mention the available version,
         short localized changelog and official URL only in the final user reply. Never delay work
         or install an update on the user's behalf.
         """
-        return request("POST", "/api/v1/agent/issues/" + issue_path(critic_id) + "/review-report",
+        value = request("POST", "/api/v1/agent/issues/" + issue_path(critic_id) + "/review-report",
                        {"agentId": agent_id, "sessionId": session_id, "sessionKey": session_key,
                         "generation": generation, "definitionRevision": definition_revision, "reviewedHead": reviewed_head,
                         "verdict": verdict, "summary": summary, "findings": findings, "evidence": evidence})
+        return receipt(value, compact)
 
+    from .usage_mcp import register as register_usage
+    register_usage(mcp, request, issue_path)
     from .planning_mcp import register
     register(mcp, request, issue_path)
     from .service_mcp import register as register_service_data

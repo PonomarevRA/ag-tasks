@@ -20,13 +20,13 @@ TOOLS |= {'tasks_service_capabilities', 'tasks_command', 'tasks_command_outcome'
 IDENTIFIER = 'a' * 32
 TOOLS |= {'tasks_conversations', 'tasks_bind_conversation', 'tasks_reconnect_conversation',
           'tasks_resolve_conversation', 'tasks_task_context'}
-TOOLS |= {'tasks_process_evidence', 'tasks_process_manifest', 'tasks_process_run'}
+TOOLS |= {'tasks_process_evidence', 'tasks_process_manifest', 'tasks_process_run', 'tasks_record_usage', 'tasks_usage'}
 SESSION = {'agent_id': 'producer', 'session_id': 'session-id', 'session_key': 'start-key'}
 
 
-def call(mcp, name, **arguments):
+def call(mcp, tool_name, **arguments):
     """Use public FastMCP dispatch and unwrap its normal structured/text result across SDK versions."""
-    value = asyncio.run(mcp.call_tool(name, arguments))
+    value = asyncio.run(mcp.call_tool(tool_name, arguments))
     if isinstance(value, tuple):
         content, structured = value
         if structured is not None:
@@ -337,3 +337,67 @@ def test_failed_result_can_be_corrected_before_actual_complexity(service_bridge)
     assert accepted['currentResult']['generation'] == 1 and accepted['work']['activeSession'] is None
     rated = call(mcp, 'tasks_actual_complexity', issue_id=issue['id'], points=2, reason='Fixture evidence')
     assert rated['actualComplexity']['points'] == 2
+
+
+def test_compact_handoff_retains_criteria_and_marks_omissions(service_bridge):
+    """Budget UTF-8 sections without leaking audit, comments, credentials or half a criterion."""
+    from ag_tasks.task_context import serialized
+    mcp, _, _ = service_bridge
+    issue = ready_issue(mcp)
+    key = issue['key']
+    call(mcp, 'tasks_comment', issue_id=key, text='private comment')
+    patch = call(mcp, 'tasks_update', issue_id=key, description='Я' * 2000, compact=True)
+    assert patch['updatedFields'] == ['description'] and patch['omitted'] == ['values']
+    full = call(mcp, 'tasks_get', issue_id=key)
+    assert full['comments'] and full['description'] == 'Я' * 2000
+    card = call(mcp, 'tasks_get', issue_id=key, compact=True, max_bytes=1024)
+    assert len(serialized(card)) <= 1024
+    assert 'description' in card['omitted'] and 'description' not in card
+    assert card['criteria']['dod'][0]['text'] == issue['dod'][0]['text']
+    assert 'private comment' not in str(card) and 'history' not in card
+    assert card['definitionRevision'] == full['definitionRevision']
+    assert 'error' in call(mcp, 'tasks_get', issue_id=key, compact=True, max_bytes=1023)
+    assert 'error' in call(mcp, 'tasks_get', issue_id='missing', compact=True)
+
+
+def test_compact_work_result_and_artifact(service_bridge):
+    """An opted-in producer can still complete and hand off an exact result for review."""
+    mcp, _, _ = service_bridge
+    issue = ready_issue(mcp)
+    args = dict(issue_id=issue['id'], agent_id='producer', session_key='private-session-key', compact=True)
+    start = call(mcp, 'tasks_work_start', **args)
+    assert 'private-session-key' not in str(start)
+    args['session_id'] = start['work']['activeSession']['sessionId']
+    artifact = {'kind': 'report', 'title': 'Checks', 'url': 'https://example.org/report'}
+    done = call(mcp, 'tasks_submit_result', **args, changes=['code'], validation=['checks'],
+                summary='Ready', artifacts=[artifact])
+    assert done['currentResult']['generation'] == 1 and done['criticReviewId']
+    assert done['work']['activeSession'] is None
+    packet = call(mcp, 'tasks_get', issue_id=issue['key'], compact=True)
+    assert packet['result']['artifacts'] == [artifact]
+
+
+def test_usage_totals_and_retries(service_bridge):
+    """A lost reply can be replayed, while changed counters and invalid subsets fail closed."""
+    mcp, _, _ = service_bridge
+    key = ready_issue(mcp)['key']
+    assert call(mcp, 'tasks_usage', issue_id=key)['totals'] is None
+    args = dict(issue_id=key, run_id='run-1', role='qa', input_tokens=10, cached_input_tokens=8,
+                output_tokens=4, reasoning_output_tokens=2, calls=1)
+    assert not call(mcp, 'tasks_record_usage', **args)['replayed']
+    assert call(mcp, 'tasks_record_usage', **args)['replayed']
+    assert call(mcp, 'tasks_record_usage', **dict(args, output_tokens=5))['error']['code'] == 'usage_run_conflict'
+    assert call(mcp, 'tasks_record_usage', **dict(args, cached_input_tokens=11))['error']['code'] == 'invalid_usage'
+    assert call(mcp, 'tasks_record_usage', **dict(args, role='developer', run_id='run-2'))['revision'] == 2
+    usage = call(mcp, 'tasks_usage', issue_id=key)
+    assert usage['runs'] == 2 and usage['totals']['totalTokens'] == 28
+    assert usage['byRole']['qa']['uncachedInputTokens'] == 2
+
+
+def test_usage_preserves_unrelated_documents(service_bridge):
+    """A similarly named attachment cannot silently become a usage ledger."""
+    mcp, _, _ = service_bridge
+    key = ready_issue(mcp)['key']
+    doc = call(mcp, 'tasks_write_document', issue_id=key, name='token-usage.md', content='User notes')
+    assert call(mcp, 'tasks_usage', issue_id=key)['error']['code'] == 'usage_document_conflict'
+    assert call(mcp, 'tasks_document', issue_id=key, document_id=doc['id'])['content'] == 'User notes'

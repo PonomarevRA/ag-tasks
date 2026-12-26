@@ -107,7 +107,7 @@ def test_mcp_fixed_tools_use_agent_routes_only(tmp_path):
         expected = {'tasks_list','tasks_get','tasks_repositories','tasks_create','tasks_update','tasks_link','tasks_comment','tasks_prepare_branch','tasks_review','tasks_submit_review','tasks_spaces','tasks_graph','tasks_decompose','tasks_work_start','tasks_work_heartbeat','tasks_work_stop','tasks_submit_result','tasks_review_report','tasks_plan','tasks_document','tasks_write_document','tasks_problems','tasks_problem','tasks_resolve_problem','tasks_actual_complexity','tasks_planning_rules','tasks_status_audit','tasks_pending_reviews','tasks_pause_work','tasks_problems_digest','tasks_capabilities','tasks_work_history','tasks_service_capabilities','tasks_command','tasks_command_outcome','tasks_sessions','tasks_session','tasks_session_events','tasks_events','tasks_queues','tasks_queue','tasks_queue_items','tasks_attempt','tasks_project_tree', 'tasks_ensure_project_space','tasks_move_project_tree'}
         expected |= {'tasks_conversations', 'tasks_bind_conversation', 'tasks_reconnect_conversation',
                      'tasks_resolve_conversation', 'tasks_task_context'}
-        expected |= {'tasks_process_evidence', 'tasks_process_manifest', 'tasks_process_run'}
+        expected |= {'tasks_process_evidence', 'tasks_process_manifest', 'tasks_process_run', 'tasks_record_usage', 'tasks_usage'}
         assert names == expected
         await mcp.call_tool('tasks_create', {'title':'Analysis result'})
         await mcp.call_tool('tasks_prepare_branch', {'issue_id':'a'*32})
