@@ -4,6 +4,20 @@
 
 Each release contains 1–5 short bullets in Russian and English. Explain what users can do or what works better. Keep internal tickets, implementation details, and private data in the working repository.
 
+## [0.8.7]
+
+### Русский
+
+- Агенты могут читать задачи и очередь проверок без регистрации рабочего сеанса, восстановления архивов и изменения статусов.
+- В краткой сводке видны критерии готовности, зависимости, следующий шаг и список пропущенных данных.
+- Во время проверки агент видит подсказку, как отправить заключение по результату.
+
+### English
+
+- Agents can read tasks and the review queue without registering a session, restoring archives or changing task status.
+- A compact summary shows readiness criteria, dependencies, the next step and any omitted information.
+- During a review, agents see how to submit their verdict.
+
 ## [0.8.6]
 
 ### Русский

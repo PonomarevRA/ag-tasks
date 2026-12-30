@@ -13,6 +13,7 @@ def main():
     parser.add_argument("--enable-desktop-automation", action="store_true", help="Opt in to local desktop MCP on this process")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--mcp", action="store_true")
+    modes.add_argument("--mcp-read-only", action="store_true", help="Six snapshot tools without session registration")
     modes.add_argument("--agent-console", action="store_true", help="Fresh standard MCP JSONL client; owns only explicitly started work")
     modes.add_argument("--agent-tools", action="store_true", help="Discover current MCP tools and input schemas")
     parser.add_argument("--agent-idle-seconds", type=int, default=300)
@@ -33,9 +34,10 @@ def main():
             arguments += ["--data-dir", str(options.data_dir)]
         asyncio.run(run_console(command, arguments, list_only=options.agent_tools, idle_seconds=options.agent_idle_seconds))
         return
-    if options.mcp:
+    if options.mcp or options.mcp_read_only:
         from .mcp_server import build_mcp
-        build_mcp(directory=options.data_dir, desktop_automation=options.enable_desktop_automation).run()
+        build_mcp(directory=options.data_dir, desktop_automation=options.enable_desktop_automation,
+                  read_only=options.mcp_read_only).run()
         return
     from .app import create_app, default_directory
     from desktop_support import read_installation

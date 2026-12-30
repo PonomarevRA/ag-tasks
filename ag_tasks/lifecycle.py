@@ -2,13 +2,23 @@
 
 
 def project(issue):
-    """Explain the next real gate; never infer work, review or approval from a comment or parent status."""
+    """
+    Return the next admissible reporting or lifecycle step from current issue evidence.
+
+    Args:
+        issue: Task projection with stored status, kind, effective work state and direct-child counts.
+    Returns:
+        A derived phase and action without changing leases, approval or stored status.
+    """
     status = issue['status']
     if status == 'done' and issue.get('mergePending'):
         return phase('awaiting_merge', 'human_merge', True, complete=True)
     if issue.get('archivedAt') or status in ('done', 'cancelled', 'stale', 'blocked'):
         return phase('archived' if issue.get('archivedAt') else status, 'none' if status in ('done', 'cancelled') else 'inspect', status in ('stale', 'blocked'))
     if issue.get('work', {}).get('activeSession'):
+        # Generated reviews accept a critic report only, even when the same agent can also produce work.
+        if issue.get('kind') == 'review':
+            return phase('working', 'review_report_or_pause', False)
         return phase('working', 'submit_result_or_pause', False)
     if issue.get('storage', {}).get('tier') == 'zip':
         return phase('stored_cold', 'open_to_verify', False)
@@ -56,13 +66,13 @@ def phase(name, action, attention, *, complete=False):
             'implementationComplete': complete, 'approvalPending': name in ('awaiting_user', 'awaiting_merge')}
 
 
-def audit(store, *, limit=50, offset=0, space_id=None):
-    """Inspect one bounded page and comment-only candidates; do not parse prose as a completion claim."""
+def audit(store, *, limit=50, offset=0, space_id=None, read_only=False):
+    """Inspect a page of lifecycle evidence while preserving stored statuses in read-only mode."""
     from .issues import DomainError
     if type(limit) is not int or not 1 <= limit <= 200:
         raise DomainError('invalid_page', 'Audit limit must be 1–200.')
     with store.db.lock:
-        issues = store.list(limit=limit, offset=offset, space_id=space_id)
+        issues = store.list(limit=limit, offset=offset, space_id=space_id, read_only=read_only)
         commented = set()
         if issues:
             placeholders = ','.join('?' for _ in issues)
@@ -74,9 +84,9 @@ def audit(store, *, limit=50, offset=0, space_id=None):
             comment_only = not issue['currentResult'] and issue['id'] in commented and lifecycle['phase'] == 'planned'
             items.append({'id': issue['id'], 'key': issue['key'], 'status': issue['status'],
                           'lifecycle': lifecycle, 'commentOnlyCandidate': comment_only})
-        more = store.has_more(offset=offset + len(issues), space_id=space_id)
+        more = store.has_more(offset=offset + len(issues), space_id=space_id, read_only=read_only)
     return {'contract': 'ag-tasks-lifecycle/v1', 'items': items, 'hasMore': more,
-            'nextOffset': offset + len(items) if more else None, 'scope': 'page', 'automaticCompletion': False, 'leaseExpiryMayReconcile': True}
+            'nextOffset': offset + len(items) if more else None, 'scope': 'page', 'automaticCompletion': False, 'leaseExpiryMayReconcile': not read_only}
 
 
 def child_progress(connection, rows):

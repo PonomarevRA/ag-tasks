@@ -1,7 +1,7 @@
 """Agent planning tools; no human approval, arbitrary path, file-manager or stale-revalidation capability."""
 
 from .compact_mcp import receipt
-from .memory_recommendation import GUIDANCE, memory_recommendation
+from .memory_recommendation import GUIDANCE
 
 WORKFLOW = '''When ag-tasks is available, save change plans using tasks_plan as a parent RnD task with plan.md,
 not as a plan file in the code repository. Plan-only requests stop after saving the plan. Implementation requests include proportional decomposition
@@ -36,7 +36,7 @@ self-review remains self-review and changing your agent ID cannot manufacture in
 not merely because result submission created a critic.
 Use tasks_pause_work(reason="blocked",next_action=...) for external blockers. Lease expiry/interruption is not a code rejection.
 Ordinary inactive work becomes stale after three days; storage/list reads do not renew relevance. Human revalidation is required.
-Inactive content may be ZIP-compressed after seven days; tasks_get restores it without reopening the task.'''
+Inactive content may be ZIP-compressed after seven days; a full tasks_get on the ordinary bridge restores it without reopening the task.'''
 
 WORKFLOW += """
 Use tasks_get(compact=true) for independent handoffs. Resolve missing sections before acting.
@@ -54,27 +54,11 @@ def register(mcp, request, issue_path):
         return request('GET','/api/v1/problems/digest',params={'limit':limit,'offset':offset,'spaceId':space_id})
 
     @mcp.tool()
-    def tasks_status_audit(limit: int = 50, offset: int = 0, space_id: str | None = None) -> dict:
-        """Inspect a bounded status page and next gates; no status, time, reviewer or approval is inferred from prose."""
-        return request('GET', '/api/v1/issues/status-audit', params={'limit':limit, 'offset':offset, 'spaceId':space_id})
-
-    @mcp.tool()
     def tasks_pause_work(issue_id: str, agent_id: str, session_id: str, session_key: str,
                          reason: str = 'paused', next_action: str = '') -> dict:
         """Pause owned work with an explicit recovery action; blocked work is distinct from critic rework."""
         return request('POST', '/api/v1/agent/issues/' + issue_path(issue_id) + '/work/stop',
                        {'agentId': agent_id, 'sessionId': session_id, 'sessionKey': session_key, 'reason': reason, 'nextAction': next_action})
-
-    @mcp.tool()
-    def tasks_pending_reviews(limit: int = 50, offset: int = 0, space_id: str | None = None) -> dict:
-        """Read the oldest current critic tasks, ownership and durable queue handoff; no agent is launched."""
-        return request('GET', '/api/v1/issues/reviews', params={'limit': limit, 'offset': offset, 'spaceId': space_id})
-
-    @mcp.tool()
-    def tasks_planning_rules() -> dict:
-        """Read the plan-first agent workflow; availability is not authorization to decompose or execute."""
-        return {'contract': 'ag-tasks-planning/v1', 'instructions': WORKFLOW,
-                'memoryRecommendation': memory_recommendation()}
 
     @mcp.tool()
     def tasks_plan(title: str, markdown: str, space_id: str | None = None, repo_id: str | None = None,

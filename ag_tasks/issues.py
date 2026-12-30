@@ -125,8 +125,8 @@ class IssueStore:
             value = (connection or self.db.connection).execute('SELECT ' + ISSUE_COLUMNS + ' FROM issues WHERE id=?', (value['id'],)).fetchone()
         return value
 
-    def _issue(self, row, *, details=False, compact=False, child_progress=None):
-        """Project fixed camelCase fields; list omits comment/history bodies and all reads bound collections."""
+    def _issue(self, row, *, details=False, compact=False, child_progress=None, read_only=False):
+        """Project bounded fields. Request full read-only details only for hot rows under the owner lock."""
         from .prefixes import issue_key
         result = {'id': row['id'], 'key': issue_key(self.db.connection, row), 'title': row['title'], 'description': row['description'],
                   'status': row['status'], 'priority': row['priority'], 'parentId': row['parent_id'], 'assignee': row['assignee'],
@@ -136,14 +136,14 @@ class IssueStore:
         result['spaceName'] = metadata['space_name']
         if details:
             result['dueDate'] = self.scheduling.read(row['id'])
-            result['workHistory'] = self.execution.history(row['id'])
+            result['workHistory'] = self.execution.history(row['id'], read_only=read_only)
             counts = self.db.connection.execute("SELECT status,COUNT(*) AS amount FROM issues WHERE parent_id=? AND kind!='review' AND deleted_at IS NULL GROUP BY status", (row['id'],)).fetchall()
             child_progress = {item['status']:item['amount'] for item in counts}
         result['childProgress'] = {'total':sum((child_progress or {}).values()), 'byStatus':child_progress or {}, 'scope':'direct-children'}
         result.update(spaceId=row['space_id'], kind=row['kind'], intendedRole=row['intended_role'],
                       dor=json.loads(row['dor']), dod=json.loads(row['dod']), definitionRevision=row['definition_revision'],
                       resultGeneration=row['result_generation'], criticReviewId=row['critic_review_id'],
-                      archivedAt=row['archived_at'], deletedAt=row['deleted_at'], work=self.execution.project(row['id']))
+                      archivedAt=row['archived_at'], deletedAt=row['deleted_at'], work=self.execution.project(row['id'], read_only=read_only))
         result.update(estimatedComplexity=json.loads(row['estimated_complexity']) if row['estimated_complexity'] else None,
                       actualComplexity=json.loads(row['actual_complexity']) if row['actual_complexity'] else None,
                       storage={'tier': 'zip' if row['storage_zip'] else 'hot', 'compressedAt': row['storage_archived_at']},
@@ -166,7 +166,8 @@ class IssueStore:
         for name, column in (('branch', 'branch'), ('worktree', 'worktree'), ('baseBranch', 'base_branch'), ('base', 'base'),
                              ('head', 'head'), ('reviewedHead', 'reviewed_head'), ('reviewedBase', 'reviewed_base')):
             result[name] = row[column]
-        links = self.db.connection.execute('''SELECT l.left_id,l.right_id,l.kind,i.id AS related_id,i.space_id,i.space_number,s.prefix
+        links = self.db.connection.execute('''SELECT l.left_id,l.right_id,l.kind,i.id AS related_id,i.space_id,i.space_number,s.prefix,
+                   i.status,i.deleted_at,i.archived_at
             FROM issue_links l JOIN issues i ON i.id=CASE WHEN l.left_id=? THEN l.right_id ELSE l.left_id END
             JOIN spaces s ON s.id=i.space_id WHERE l.left_id=? OR l.right_id=? ORDER BY l.kind,l.left_id,l.right_id LIMIT 201''',
             (row['id'], row['id'], row['id'])).fetchall()
@@ -177,6 +178,9 @@ class IssueStore:
             kind = 'blocked_by' if link['kind'] == 'blocks' and not outgoing else link['kind']
             result['links'].append({'issueId': link['right_id'] if outgoing else link['left_id'], 'kind': kind})
             result['linkedIssues'][link['related_id']] = {'key': f"{link['prefix']}-{link['space_number']}", 'spaceId': link['space_id']}
+            if read_only:
+                result['linkedIssues'][link['related_id']].update(status=link['status'], archivedAt=link['archived_at'],
+                                                                 deletedAt=link['deleted_at'])
         result['linksCount'] = self.db.connection.execute('SELECT COUNT(*) FROM issue_links WHERE left_id=? OR right_id=?', (row['id'], row['id'])).fetchone()[0]
         if compact:
             for definition in ('dor', 'dod'):
@@ -226,11 +230,12 @@ class IssueStore:
                 result[field + 'Truncated'] = result[field + 'Count'] > len(entries)
         return result
 
-    def list(self, status=None, parent_id=None, repo_id=None, limit=200, offset=0, space_id=None, include_archived=False):
-        """Return a compact filtered page, newest first; metadata is bounded independently of audit volume."""
+    def list(self, status=None, parent_id=None, repo_id=None, limit=200, offset=0, space_id=None, include_archived=False, *, read_only=False):
+        """Read a bounded page, newest first. Snapshot audits must not reconcile leases across the board."""
         if type(limit) is not int or not 1 <= limit <= 1000 or type(offset) is not int or not 0 <= offset <= 9223372036854775807:
             raise DomainError('invalid_page', 'Invalid issue pagination.')
-        self.execution.expire_all()
+        if not read_only:
+            self.execution.expire_all()
         where, parameters = self._list_filters(status, parent_id, repo_id, space_id, include_archived)
         with self.db.lock:
             rows = self.db.connection.execute('SELECT ' + ISSUE_COLUMNS + ' FROM issues' + where + ' ORDER BY number DESC LIMIT ? OFFSET ?', (*parameters, limit, offset)).fetchall()
@@ -238,7 +243,7 @@ class IssueStore:
             progress = child_progress(self.db.connection, rows)
             result, size = [], 0
             for row in rows:
-                item = self._issue(row, compact=True, child_progress=progress.get(row['id'], {}))
+                item = self._issue(row, compact=True, child_progress=progress.get(row['id'], {}), read_only=read_only)
                 amount = len(json.dumps(item, ensure_ascii=True, separators=(',', ':')).encode('ascii'))
                 if result and size + amount > 1000000:
                     break
@@ -261,11 +266,12 @@ class IssueStore:
         where = ' WHERE ' + ' AND '.join(clauses) if clauses else ''
         return where, parameters
 
-    def has_more(self, *, status=None, parent_id=None, repo_id=None, offset=0, space_id=None, include_archived=False):
+    def has_more(self, *, status=None, parent_id=None, repo_id=None, offset=0, space_id=None, include_archived=False, read_only=False):
         """Check the next ordered matching row without decoding evidence or projecting another issue."""
         if type(offset) is not int or not 0 <= offset <= 9223372036854775807:
             raise DomainError('invalid_page', 'Invalid issue pagination.')
-        self.execution.expire_all()
+        if not read_only:
+            self.execution.expire_all()
         where, parameters = self._list_filters(status, parent_id, repo_id, space_id, include_archived)
         with self.db.lock:
             row = self.db.connection.execute('SELECT 1 FROM issues' + where + ' ORDER BY number DESC LIMIT 1 OFFSET ?', (*parameters, offset)).fetchone()

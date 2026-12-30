@@ -24,6 +24,7 @@ from .issues import DomainError, IssueStore
 from .git_workflow import GitWorkflow
 from .desktop_widget import RecentOperations
 from .config import STATUSES
+from .snapshot_contract import agent_contract
 from .criteria import ROLES
 from .work_analytics import work_analytics
 from .execution_analytics import execution_analytics
@@ -179,7 +180,7 @@ def create_app(data_dir=None, *, origin=None, desktop_automation=None, release_u
     def status():
         """Identify this instance for the standalone MCP bridge."""
         return {"application": "ag-tasks", "version": __version__, "instanceId": instance_id,
-                "statuses": list(STATUSES), 'agentContract': {'version':'ag-tasks-agent/v3', 'freshMcpConsole':True, 'sessionRoleHistory':True, 'statusAudit':True, 'pendingReviews':True, 'reviewAssignmentLaunchesAgent':False, 'completionPolicy':'after_independent_critic', 'mergeApproval':'human_exact_revision', 'lifecycleContract':'ag-tasks-lifecycle/v1', 'implementationIncludesDecomposition':True}, 'contractVersion': 'ag-tasks-workflow/v2', 'roles': list(ROLES), 'leaseSeconds': 90, 'planningContract': 'ag-tasks-planning/v1', 'codeReviewContract': 'ag-tasks-code-review/v1', 'serviceDataContract': store.service.capabilities(), 'aging': {'staleAfterDays': 3, 'activityField': 'lastActivityAt', 'maintenanceError': store.aging.last_error}, 'storage': {'coldAfterDays': 7, 'maintenanceError': store.cold.last_error}}
+                "statuses": list(STATUSES), 'agentContract': agent_contract(), 'contractVersion': 'ag-tasks-workflow/v2', 'roles': list(ROLES), 'leaseSeconds': 90, 'planningContract': 'ag-tasks-planning/v1', 'codeReviewContract': 'ag-tasks-code-review/v1', 'serviceDataContract': store.service.capabilities(), 'aging': {'staleAfterDays': 3, 'activityField': 'lastActivityAt', 'maintenanceError': store.aging.last_error}, 'storage': {'coldAfterDays': 7, 'maintenanceError': store.cold.last_error}}
 
     @app.get("/api/diagnostics/v1/execution")
     def execution_metrics(spaceId: str | None = Query(default=None, max_length=128)):
@@ -198,6 +199,8 @@ def create_app(data_dir=None, *, origin=None, desktop_automation=None, release_u
         """Issue a same-origin UI action token; this is a local workflow guard, not authentication."""
         return {"token": ui_token}
 
+    from .snapshot_routes import register as register_snapshots
+    register_snapshots(app, store)
     from .workflow_routes import register
     register(app, store, object_body)
     from .planning_routes import register as register_planning

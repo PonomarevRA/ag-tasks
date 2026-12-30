@@ -12,7 +12,7 @@ def handoff(issue, max_bytes):
     """Fit whole sections into canonical UTF-8 JSON. Never cut a criterion in half."""
     if 'error' in issue:
         return issue
-    if not 1024 <= max_bytes <= 32768:
+    if type(max_bytes) is not int or not 1024 <= max_bytes <= 32768:
         return {'error': {'code': 'invalid_context_budget', 'message': 'Use 1024..32768 bytes.'}}
     packet = select(issue, ('id', 'key', 'status', 'title', 'intendedRole', 'parentId', 'kind',
                             'definitionRevision', 'resultGeneration', 'reviewedHead', 'updatedAt'))
@@ -33,6 +33,10 @@ def handoff(issue, max_bytes):
     }
     # Reserve all omission markers first so adding a section cannot invalidate earlier choices.
     packet['omitted'] = [name for name, value in sections.items() if value]
+    if issue.get('storage', {}).get('tier') == 'zip':
+        # A compressed body is unknown, not an empty description or an absent result.
+        packet['omitted'].extend(['description', 'result'])
+        packet['storage'] = 'zip'
     if issue.get('linksTruncated'):
         packet['omitted'].append('dependencies/page')
     if len(serialized(packet)) > max_bytes:

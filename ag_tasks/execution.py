@@ -232,8 +232,8 @@ class Execution:
                     'agentId': session['agent_id'], 'fromStatus': prior, 'toStatus': new_status if prior == 'in_progress' else prior})
         return self.store.get(issue_id)
 
-    def project(self, issue_id):
-        """Return persisted totals plus only the current bounded owned interval, never status-derived elapsed time."""
+    def project(self, issue_id, *, read_only=False):
+        """Project effort. Read-only snapshots detect expired work without closing it or pruning clock anchors."""
         connection = self.store.db.connection
         total = connection.execute('SELECT COALESCE(SUM(elapsed_ms),0) FROM work_sessions WHERE issue_id=?', (issue_id,)).fetchone()[0]
         last = connection.execute('SELECT * FROM work_sessions WHERE issue_id=? ORDER BY rowid DESC LIMIT 1', (issue_id,)).fetchone()
@@ -242,21 +242,26 @@ class Execution:
         active = None
         if last['state'] == 'running':
             total += self._elapsed(last)
+            if read_only and self._expired(last):
+                return {'state': 'expired', 'elapsedMs': total, 'activeSession': None,
+                        'pauseReason': last['pause_reason'], 'nextAction': last['next_action'],
+                        'reconciliationPending': True}
             active = {'sessionId': last['id'], 'agentId': last['agent_id'], 'intendedRole': last['intended_role'], 'startedAt': last['started_at'],
                       'lastHeartbeatAt': last['last_heartbeat_at'], 'leaseExpiresAt': last['lease_expires_at']}
-        else:
+        elif not read_only:
             self.ticks.pop(last['id'], None)
         return {'state': last['state'], 'elapsedMs': total, 'activeSession': active, 'pauseReason': last['pause_reason'], 'nextAction': last['next_action']}
 
 
-    def history(self, issue_id, limit=20, offset=0):
-        """Read a bounded page of immutable role/session evidence, excluding reusable session keys."""
+    def history(self, issue_id, limit=20, offset=0, *, read_only=False):
+        """Return recorded session history without reusable keys. Snapshots leave stored lease state intact."""
         if type(limit) is not int or not 1 <= limit <= 100 or type(offset) is not int or offset < 0:
             raise DomainError('invalid_page', 'Invalid session history pagination.')
         with self.store.db.lock:
-            issue = self.store._row(issue_id)
+            issue = self.store._row(issue_id, restore=not read_only)
             identifier = issue['id']
-            self.expire(identifier)
+            if not read_only:
+                self.expire(identifier)
             rows = self.store.db.connection.execute('SELECT * FROM work_sessions WHERE issue_id=? ORDER BY rowid DESC LIMIT ? OFFSET ?', (identifier, limit+1, offset)).fetchall()
             items = []
             for row in rows[:limit]:

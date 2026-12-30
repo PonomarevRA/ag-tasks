@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 import threading
 import time
 
+from service_telemetry.integration import POLL_PATHS
+
 
 def timestamp():
     """Capture UTC completion/snapshot instants without inferring event ordering from wall time."""
@@ -37,7 +39,7 @@ class RecentOperations:
         """Record only a matched static API route and actual response status/duration, without input bodies."""
         try:
             route = getattr(request.scope.get('route'), 'path', '')
-            if not route.startswith('/api/v1/') or route in {'/api/v1/status', '/api/v1/ui-session'}:
+            if not route.startswith('/api/v1/') or route in POLL_PATHS:
                 return
             operation = (request.method + ' ' + route)[:512]
             row = {'timestamp': timestamp(), 'operation': operation,

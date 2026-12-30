@@ -49,20 +49,22 @@ class ReviewQueue:
         """Reuse the owning store and its transaction/ownership boundary."""
         self.store = store
 
-    def list(self, *, space_id=None, limit=50, offset=0):
-        """Read an oldest-first inbox independent of ordinary issue pagination/history filters."""
+    def list(self, *, space_id=None, limit=50, offset=0, read_only=False):
+        """Read the oldest current reviews. Snapshot mode never reconciles leases or restores cold rows."""
         if type(limit) is not int or not 1 <= limit <= 200 or type(offset) is not int or offset < 0:
             raise DomainError('invalid_page', 'Invalid review inbox page.')
         with self.store.db.lock:
-            self.store.execution.expire_all()
+            if not read_only:
+                self.store.execution.expire_all()
             clause, parameters = (' WHERE space_id=?', [space_id]) if space_id is not None else ('', [])
             rows = self.store.db.connection.execute(f"""WITH current_reviews AS ({CURRENT_REVIEWS})
                 SELECT * FROM current_reviews {clause}
                 ORDER BY waiting_since,number LIMIT ? OFFSET ?""", (*parameters, limit + 1, offset)).fetchall()
             items = []
             for row in rows[:limit]:
-                issue = self.store._issue(self.store._row(row['critic_id']), compact=True)
-                parent = self.store._row(row['producer_id'])
+                critic = self.store._row(row['critic_id'], restore=not read_only)
+                issue = self.store._issue(critic, compact=True, read_only=read_only)
+                parent = self.store._row(row['producer_id'], restore=not read_only)
                 from .prefixes import issue_key
                 issue['reviewTarget'] = {'id': parent['id'], 'key': issue_key(self.store.db.connection, parent),
                     'title': parent['title'], 'generation': parent['result_generation'], 'definitionRevision': parent['definition_revision'], 'reviewedHead': parent['reviewed_head']}
@@ -101,7 +103,7 @@ class ReviewQueue:
 
         connection = self.store.db.connection
         critic_id = review['critic_id']
-        critic = self.store._row(critic_id)
+        critic = self.store._row(critic_id, restore=False)
         last = connection.execute(
             'SELECT * FROM work_sessions WHERE issue_id=? ORDER BY rowid DESC LIMIT 1', (critic_id,)).fetchone()
         running = last and last['state'] == 'running' and not self.store.execution._expired(last)

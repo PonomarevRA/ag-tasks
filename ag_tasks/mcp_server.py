@@ -8,7 +8,9 @@ from typing import Literal
 
 import httpx
 
-from .compact_mcp import handoff, receipt
+from .compact_mcp import receipt
+from .snapshot_contract import SNAPSHOT_PATH, SNAPSHOT_VERSION
+
 
 def local_origin(value):
     """Accept explicit numeric loopback HTTP origins without credentials, paths or redirects."""
@@ -22,9 +24,11 @@ def local_origin(value):
     return f"{parsed.scheme}://{parsed.netloc}"
 
 
-def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=False):
+def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=False, read_only=False):
     """Connect only to ag-tasks HTTP; never open a second database or use Observer internals."""
+    from mcp.server.fastmcp import FastMCP
     from .mcp_presence import ObservedMCP
+    from .read_mcp import register_reads
     from .app import default_directory
     configured = origin or os.environ.get("AG_TASKS_URL")
     if configured:
@@ -33,7 +37,7 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
     transport = client or httpx.Client(timeout=30, trust_env=False, follow_redirects=False)
     from .planning_mcp import WORKFLOW
     from .desktop_automation import ROUTE, TOKEN_HEADER, desktop_enabled
-    desktop_automation = desktop_automation or desktop_enabled(directory)
+    desktop_automation = not read_only and (desktop_automation or desktop_enabled(directory))
 
     def bounded_response(method, url, **kwargs):
         """Limit bridge responses even when a local endpoint misbehaves."""
@@ -75,6 +79,12 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
             status = bounded_response("GET", base + "/api/v1/status", timeout=timeout)
             if status.get("application") != "ag-tasks" or (expected and status.get("instanceId") != expected):
                 raise ValueError("Identity mismatch")
+            if path == "/api/v1/status" and method == "GET":
+                return status
+            contract = status.get("agentContract")
+            if path == SNAPSHOT_PATH and (not isinstance(contract, dict) or contract.get("snapshot") != SNAPSHOT_VERSION):
+                # Older owners may journal unknown routes. Do not probe or fall back to a mutating detail GET.
+                return {"error": {"code": "snapshot_unavailable"}}
             arguments = {"params": {key: value for key, value in (params or {}).items() if value is not None}}
             if payload is not None:
                 encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
@@ -97,12 +107,14 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
             raise ValueError("Invalid issue identity")
         return quote(identifier, safe="")
 
-    mcp = ObservedMCP("ag-tasks", request=request, instructions=WORKFLOW)
-
-    @mcp.tool()
-    def tasks_capabilities() -> dict:
-        """Read live owner version and execution contract; cached IDE tool lists are not capability evidence."""
-        return request("GET", "/api/v1/status")
+    if read_only:
+        # ObservedMCP registers a durable session on initialize, before any tool invocation.
+        mcp = FastMCP("ag-tasks", instructions="Read-only snapshots. Check omissions and revisions before acting.")
+    else:
+        mcp = ObservedMCP("ag-tasks", request=request, instructions=WORKFLOW)
+    register_reads(mcp, request, issue_path, read_only=read_only)
+    if read_only:
+        return mcp
 
     @mcp.tool()
     def tasks_work_history(issue_id: str, limit: int = 20, offset: int = 0) -> dict:
@@ -117,12 +129,6 @@ def build_mcp(origin=None, directory=None, client=None, *, desktop_automation=Fa
         return request("GET", "/api/v1/issues", params={"status": status, "parentId": parent_id, "repoId": repo_id,
                         "limit": max(1, min(limit, 200)), "offset": max(0, offset), "spaceId": space_id,
                         "includeArchived": include_archived})
-
-    @mcp.tool()
-    def tasks_get(issue_id: str, compact: bool = False, max_bytes: int = 3072) -> dict:
-        """Read full issue detail or a compact handoff. Check omitted before relying on the packet."""
-        issue = request("GET", "/api/v1/issues/" + issue_path(issue_id))
-        return handoff(issue, max_bytes) if compact else issue
 
     @mcp.tool()
     def tasks_repositories() -> dict:

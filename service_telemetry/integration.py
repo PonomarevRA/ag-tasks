@@ -18,7 +18,7 @@ from .technical_logs.metrics import register_diagnostics_routes
 from .technical_logs.events import log_context, safe_text, utc_now
 
 CAPTURE_BYTES = 8192
-POLL_PATHS = {'/api/v1/status', '/api/v1/ui-session'}
+POLL_PATHS = {'/api/v1/status', '/api/v1/ui-session', '/api/v1/status/snapshot'}
 SENSITIVE = ('password', 'secret', 'token', 'authorization', 'cookie', 'credential', 'apikey', 'sessionkey', 'connectionid')
 
 
